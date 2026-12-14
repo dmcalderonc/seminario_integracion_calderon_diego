@@ -8,7 +8,9 @@ from app.domain.entities.password_reset_token import PasswordResetToken
 from app.domain.entities.product import Product
 from app.domain.entities.user import User
 from app.domain.repositories.category_repository import CategoryFilters
+from app.domain.repositories.order_repository import OrderFilters
 from app.domain.repositories.product_repository import ProductFilters
+from app.domain.repositories.user_repository import UserFilters
 from app.infrastructure.persistence.category_repository_impl import SqlAlchemyCategoryRepository
 from app.infrastructure.persistence.order_repository_impl import SqlAlchemyOrderRepository
 from app.infrastructure.persistence.password_reset_repository_impl import (
@@ -139,3 +141,67 @@ def test_token_blacklist_repository(db_session):
     assert repo.exists("abc") is False
     repo.add("abc")
     assert repo.exists("abc") is True
+
+
+def test_order_repository_paginacion_con_multiples_items(db_session):
+    user_repo = SqlAlchemyUserRepository(db_session)
+    user = user_repo.add(
+        User(
+            id=None,
+            username="comprador",
+            email="comprador@test.com",
+            hashed_password="x",
+            date_joined=datetime.now(timezone.utc),
+        )
+    )
+    cat = SqlAlchemyCategoryRepository(db_session).add(
+        Category(id=None, name="Tech", slug="tech")
+    )
+    prod_repo = SqlAlchemyProductRepository(db_session)
+    p1 = prod_repo.add(
+        Product(id=None, name="Mouse", price=Decimal("10.00"), category_id=cat.id, stock=10)
+    )
+    p2 = prod_repo.add(
+        Product(id=None, name="Teclado", price=Decimal("25.00"), category_id=cat.id, stock=10)
+    )
+
+    order_repo = SqlAlchemyOrderRepository(db_session)
+    for _ in range(2):
+        orden = Order(
+            id=None,
+            user_id=user.id,
+            items=[
+                OrderItem(id=None, order_id=None, product_id=p1.id, quantity=1, unit_price=p1.price),
+                OrderItem(id=None, order_id=None, product_id=p2.id, quantity=2, unit_price=p2.price),
+            ],
+        )
+        orden.recalculate_total()
+        order_repo.add(orden)
+
+    db_session.expire_all()
+
+    pagina1 = order_repo.list(OrderFilters(), page=1, page_size=1)
+    pagina2 = order_repo.list(OrderFilters(), page=2, page_size=1)
+
+    assert pagina1.total == 2
+    assert len(pagina1.items) == 1
+    assert len(pagina1.items[0].items) == 2
+    assert len(pagina2.items) == 1
+    assert len(pagina2.items[0].items) == 2
+    assert pagina1.items[0].id != pagina2.items[0].id
+
+
+def test_user_repository_ordenamiento_descendente(db_session):
+    repo = SqlAlchemyUserRepository(db_session)
+    for nombre in ("ana", "zoe"):
+        repo.add(
+            User(
+                id=None,
+                username=nombre,
+                email=f"{nombre}@test.com",
+                hashed_password="x",
+                date_joined=datetime.now(timezone.utc),
+            )
+        )
+    pagina = repo.list(UserFilters(ordering="-username"), page=1, page_size=10)
+    assert [u.username for u in pagina.items] == ["zoe", "ana"]

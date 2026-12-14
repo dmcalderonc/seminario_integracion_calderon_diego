@@ -11,3 +11,18 @@ def test_debug_users_sample(client):
     body = response.json()
     assert body["username"] == "usuario_demo"
     assert "hashed_password" not in body
+
+
+def test_lifespan_invoca_create_tables(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app.presentation import main as main_module
+
+    llamadas: list[bool] = []
+    monkeypatch.setattr(main_module, "create_tables", lambda: llamadas.append(True))
+
+    with TestClient(main_module.app) as c:
+        response = c.get("/api/health/")
+        assert response.status_code == 200
+
+    assert llamadas == [True]

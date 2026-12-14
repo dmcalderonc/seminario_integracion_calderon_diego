@@ -145,3 +145,71 @@ def test_logout_exitoso_y_reuso_falla(client):
     )
     assert reuso.status_code == 400
     assert reuso.json() == {"error": "Token is invalid or expired."}
+
+
+def test_me_rechaza_refresh_token(client):
+    reg = _register(client).json()
+    response = client.get("/api/auth/me/", headers={"Authorization": f"Bearer {reg['refresh']}"})
+    assert response.status_code == 401
+
+
+def test_usuario_inactivo_rechazado_en_login_me_y_refresh(client, db_session):
+    from app.infrastructure.persistence.user_repository_impl import SqlAlchemyUserRepository
+
+    reg = _register(client).json()
+    repo = SqlAlchemyUserRepository(db_session)
+    usuario = repo.get_by_username("ana")
+    assert usuario is not None
+    usuario.is_active = False
+    repo.update(usuario)
+
+    assert (
+        client.post("/api/auth/login/", json={"username": "ana", "password": "clave12345"}).status_code
+        == 401
+    )
+    assert (
+        client.get("/api/auth/me/", headers={"Authorization": f"Bearer {reg['access']}"}).status_code
+        == 401
+    )
+    assert (
+        client.post("/api/auth/token/refresh/", json={"refresh": reg["refresh"]}).status_code == 401
+    )
+
+
+def test_logout_sin_body_devuelve_400(client):
+    reg = _register(client).json()
+    response = client.post(
+        "/api/auth/logout/",
+        headers={"Authorization": f"Bearer {reg['access']}"},
+    )
+    assert response.status_code == 400
+    assert response.json() == {"error": "Refresh token is required."}
+
+
+def test_logout_rechaza_access_token_y_token_de_otro_usuario(client):
+    ana = _register(client, username="ana", email="ana@test.com").json()
+    bob = _register(client, username="bob", email="bob@test.com").json()
+
+    con_access = client.post(
+        "/api/auth/logout/",
+        json={"refresh": ana["access"]},
+        headers={"Authorization": f"Bearer {ana['access']}"},
+    )
+    assert con_access.status_code == 400
+    assert con_access.json() == {"error": "Token is invalid or expired."}
+
+    ajeno = client.post(
+        "/api/auth/logout/",
+        json={"refresh": bob["refresh"]},
+        headers={"Authorization": f"Bearer {ana['access']}"},
+    )
+    assert ajeno.status_code == 400
+    assert ajeno.json() == {"error": "Token is invalid or expired."}
+
+    bob_refresh = client.post("/api/auth/token/refresh/", json={"refresh": bob["refresh"]})
+    assert bob_refresh.status_code == 200
+
+
+def test_register_username_vacio_o_espacios_falla(client):
+    response = _register(client, username="   ", email="blank@test.com")
+    assert response.status_code == 422

@@ -2,12 +2,12 @@
 from __future__ import annotations
 
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.domain.entities.order import Order
 from app.domain.repositories.order_repository import OrderFilters, OrderRepository
 from app.domain.value_objects import Page
-from app.infrastructure.db.models import OrderItemModel, OrderModel
+from app.infrastructure.db.models import OrderItemModel, OrderModel, ProductModel
 from app.infrastructure.persistence.mappers import order_to_entity
 
 ORDERING_FIELDS = {
@@ -19,7 +19,9 @@ ORDERING_FIELDS = {
 
 _LOAD_OPTIONS = (
     joinedload(OrderModel.user),
-    joinedload(OrderModel.items).joinedload(OrderItemModel.product),
+    selectinload(OrderModel.items)
+    .joinedload(OrderItemModel.product)
+    .joinedload(ProductModel.category),
 )
 
 
@@ -35,6 +37,14 @@ class SqlAlchemyOrderRepository(OrderRepository):
 
     def add(self, order: Order) -> Order:
         model = OrderModel(user_id=order.user_id, status=order.status, total=order.total)
+        for item in order.items:
+            model.items.append(
+                OrderItemModel(
+                    product_id=item.product_id,
+                    quantity=item.quantity,
+                    unit_price=item.unit_price,
+                )
+            )
         self.db.add(model)
         self.db.commit()
         self.db.refresh(model)
@@ -76,7 +86,7 @@ class SqlAlchemyOrderRepository(OrderRepository):
             self.db.commit()
 
     def list(self, filters: OrderFilters, page: int, page_size: int) -> Page[Order]:
-        stmt = select(OrderModel).options(*_LOAD_OPTIONS)
+        stmt = select(OrderModel)
 
         if filters.user_id is not None:
             stmt = stmt.where(OrderModel.user_id == filters.user_id)
@@ -87,12 +97,17 @@ class SqlAlchemyOrderRepository(OrderRepository):
         if filters.to_date is not None:
             stmt = stmt.where(func.date(OrderModel.created_at) <= filters.to_date)
 
-        orden = ORDERING_FIELDS.get(filters.ordering or "", OrderModel.created_at.desc())
-        stmt = stmt.order_by(orden)
-
         total = self.db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
+
+        orden = ORDERING_FIELDS.get(filters.ordering or "", OrderModel.created_at.desc())
         offset = (page - 1) * page_size
-        models = self.db.scalars(stmt.offset(offset).limit(page_size)).unique().all()
+        models = (
+            self.db.scalars(
+                stmt.options(*_LOAD_OPTIONS).order_by(orden).offset(offset).limit(page_size)
+            )
+            .unique()
+            .all()
+        )
 
         return Page(
             items=[order_to_entity(m) for m in models],

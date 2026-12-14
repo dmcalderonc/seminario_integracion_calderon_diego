@@ -20,12 +20,16 @@ class ResolveCurrentUserUseCase:
         except Exception as exc:  # InvalidTokenError u otra excepción de jose
             raise UnauthorizedError(_CREDENCIALES_INVALIDAS) from exc
 
-        user_id = claims.get("sub")
-        if user_id is None:
+        if claims.get("type") != "access":
             raise UnauthorizedError(_CREDENCIALES_INVALIDAS)
 
-        usuario = self.users.get_by_id(int(user_id))
-        if usuario is None:
+        try:
+            user_id = int(claims["sub"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise UnauthorizedError(_CREDENCIALES_INVALIDAS) from exc
+
+        usuario = self.users.get_by_id(user_id)
+        if usuario is None or not usuario.is_active:
             raise UnauthorizedError(_CREDENCIALES_INVALIDAS)
 
         return usuario

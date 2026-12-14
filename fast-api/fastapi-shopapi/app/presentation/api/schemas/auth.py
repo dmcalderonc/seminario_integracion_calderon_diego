@@ -1,12 +1,19 @@
 # app/presentation/api/schemas/auth.py
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
 
 
 class RegisterIn(BaseModel):
-    username: str = Field(max_length=150)
+    username: str = Field(min_length=1, max_length=150)
     email: EmailStr
     password: str = Field(min_length=8)
     password2: str
+
+    @field_validator("username")
+    @classmethod
+    def _username_not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Username cannot be blank.")
+        return value
 
 
 class LoginIn(BaseModel):

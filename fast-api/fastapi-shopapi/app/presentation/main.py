@@ -1,4 +1,6 @@
 # app/presentation/main.py
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
@@ -9,6 +11,7 @@ from app.presentation.api.error_handlers import register_exception_handlers
 from app.presentation.api.routers import auth, debug, health
 
 
+@asynccontextmanager
 async def lifespan(app: FastAPI):
     create_tables()
     yield
@@ -41,7 +44,8 @@ app.add_middleware(
 register_exception_handlers(app)
 
 app.include_router(health.router, prefix="/api")
-app.include_router(debug.router, prefix="/api")
+if settings.debug:
+    app.include_router(debug.router, prefix="/api")
 app.include_router(auth.router, prefix="/api")
 
 

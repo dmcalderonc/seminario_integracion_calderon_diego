@@ -32,8 +32,13 @@ class RefreshTokenUseCase:
         if jti is None or self.blacklist.exists(jti):
             raise InvalidTokenError(_TOKEN_INVALIDO)
 
-        usuario = self.users.get_by_id(int(claims["sub"]))
-        if usuario is None:
+        try:
+            user_id = int(claims["sub"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise InvalidTokenError(_TOKEN_INVALIDO) from exc
+
+        usuario = self.users.get_by_id(user_id)
+        if usuario is None or not usuario.is_active:
             raise InvalidTokenError(_TOKEN_INVALIDO)
 
         self.blacklist.add(jti)

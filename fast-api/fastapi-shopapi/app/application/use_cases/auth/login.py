@@ -21,7 +21,11 @@ class LoginUseCase:
 
     def execute(self, username: str, password: str) -> AuthResult:
         usuario = self.users.get_by_username(username)
-        if usuario is None or not self.hasher.verify(password, usuario.hashed_password):
+        if (
+            usuario is None
+            or not usuario.is_active
+            or not self.hasher.verify(password, usuario.hashed_password)
+        ):
             raise UnauthorizedError(_INVALID_CREDENTIALS)
 
         return AuthResult(
