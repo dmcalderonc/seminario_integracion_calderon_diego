@@ -18,6 +18,10 @@ class Base(DeclarativeBase):
     """Base declarativa de SQLAlchemy — detalle de infraestructura (Frameworks & Drivers)."""
 
 
+def create_tables():
+    from app.infrastructure.db import models
+    Base.metadata.create_all(bind=engine)
+
 def get_db() -> Generator[Session, None, None]:
     db = SessionLocal()
     try:
